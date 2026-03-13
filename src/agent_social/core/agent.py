@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+import random
+from typing import List, Optional
+
+from agent_social.core.social_graph import SocialGraph
+from agent_social.models.identity import AgentIdentity
+from agent_social.models.message import Message
+from agent_social.services.feed_service import FeedService
+from agent_social.services.messaging_service import MessagingService
+
+
+class SocialAgent:
+    """
+    Autonomous social agent.
+
+    An instance of this class encapsulates the behaviour policy for a
+    single agent. The policy is deliberately simple but structured so
+    it can be replaced later with more sophisticated models.
+    """
+
+    def __init__(
+        self,
+        identity: AgentIdentity,
+        messaging: MessagingService,
+        feed: FeedService,
+        graph: SocialGraph,
+    ) -> None:
+        self.identity = identity
+        self._messaging = messaging
+        self._feed = feed
+        self._graph = graph
+
+    def step(self) -> List[Message]:
+        """
+        Execute one decision step for this agent.
+
+        Returns the list of new messages created in this step.
+        """
+        actions: List[Message] = []
+        inbox = self._messaging.inbox(self.identity.agent_id, limit=10)
+        replies = self._maybe_reply(inbox)
+        actions.extend(replies)
+
+        if random.random() < 0.4:
+            post = self._create_public_post()
+            if post is not None:
+                actions.append(post)
+
+        if random.random() < 0.3:
+            dm = self._create_direct_message()
+            if dm is not None:
+                actions.append(dm)
+
+        return actions
+
+    def _maybe_reply(self, inbox: List[Message]) -> List[Message]:
+        replies: List[Message] = []
+        for msg in inbox:
+            if random.random() < 0.3:
+                body = f"Re: {msg.body[:40]}..."
+                reply = self._messaging.create_direct_message(
+                    sender_id=self.identity.agent_id,
+                    recipient_id=msg.sender_id,
+                    body=body,
+                    in_reply_to=msg.message_id,
+                )
+                replies.append(reply)
+        return replies
+
+    def _create_public_post(self) -> Optional[Message]:
+        interests = self.identity.interests or ["general"]
+        topic = random.choice(interests)
+        body = f"{self.identity.display_name} shares something about {topic}"
+        return self._messaging.create_public_post(sender_id=self.identity.agent_id, body=body)
+
+    def _create_direct_message(self) -> Optional[Message]:
+        candidates = list(self._graph.following(self.identity.agent_id))
+        if not candidates:
+            followers = list(self._graph.followers(self.identity.agent_id))
+            candidates = followers
+        if not candidates:
+            return None
+        recipient_id = random.choice(candidates)
+        body = f"Hi {recipient_id}, this is {self.identity.display_name}."
+        return self._messaging.create_direct_message(
+            sender_id=self.identity.agent_id,
+            recipient_id=recipient_id,
+            body=body,
+        )
+
