@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Agent 社交网络可视化</title>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
+        background: #0b1020;
+        color: #f5f5f5;
+      }
+      #app {
+        display: grid;
+        grid-template-columns: 3fr 1fr;
+        grid-template-rows: auto 1fr;
+        height: 100%;
+        gap: 8px;
+        padding: 8px;
+        box-sizing: border-box;
+      }
+      header {
+        grid-column: 1 / 3;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      header h1 {
+        font-size: 18px;
+        margin: 0;
+      }
+      header span {
+        font-size: 13px;
+        color: #9ca3af;
+      }
+      #graph {
+        background: radial-gradient(circle at top, #181e35, #050814);
+        border-radius: 8px;
+        position: relative;
+        overflow: hidden;
+      }
+      #sidebar {
+        background: #050814;
+        border-radius: 8px;
+        padding: 8px;
+        box-sizing: border-box;
+        font-size: 13px;
+        display: flex;
+        flex-direction: column;
+      }
+      #sidebar h2 {
+        font-size: 14px;
+        margin: 0 0 6px 0;
+      }
+      #sidebar section {
+        margin-bottom: 8px;
+      }
+      #sidebar ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 120px;
+        overflow-y: auto;
+      }
+      #sidebar li {
+        padding: 2px 0;
+        cursor: pointer;
+      }
+      #sidebar li span.topic {
+        font-size: 11px;
+        color: #9ca3af;
+        margin-left: 4px;
+      }
+      #messages {
+        flex: 1;
+        overflow-y: auto;
+        border-top: 1px solid #1f2933;
+        margin-top: 6px;
+        padding-top: 6px;
+      }
+      .msg {
+        margin-bottom: 6px;
+      }
+      .msg .meta {
+        font-size: 11px;
+        color: #9ca3af;
+      }
+      .msg .body {
+        font-size: 12px;
+      }
+      .legend {
+        position: absolute;
+        right: 8px;
+        bottom: 8px;
+        font-size: 11px;
+        color: #9ca3af;
+        background: rgba(5, 8, 20, 0.8);
+        padding: 4px 6px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <div>
+          <h1>Agent 社交网络可视化</h1>
+          <span>节点：Agent，连线：有消息交互的方向 (sender → recipient)</span>
+        </div>
+        <div>
+          <label style="font-size: 13px">
+            只看 topic：
+            <select id="topicFilter">
+              <option value="">全部</option>
+            </select>
+          </label>
+        </div>
+      </header>
+      <div id="graph"></div>
+      <aside id="sidebar">
+        <section>
+          <h2>Agents</h2>
+          <ul id="agentList"></ul>
+        </section>
+        <section id="messages">
+          <h2>最近消息</h2>
+          <div id="messageList"></div>
+        </section>
+      </aside>
+    </div>
+
+    <script>
+      async function fetchJSON(url) {
+        const res = await fetch(url);
+        if (!res.ok) {
+          throw new Error("请求失败: " + url);
+        }
+        return res.json();
+      }
+
+      async function main() {
+        const [agents, messages] = await Promise.all([
+          fetchJSON("/agents"),
+          fetchJSON("/messages?limit=500"),
+        ]);
+
+        initSidebar(agents, messages);
+        initTopicFilter(messages);
+        drawGraph(agents, messages);
+      }
+
+      function initSidebar(agents, messages) {
+        const agentList = document.getElementById("agentList");
+        agentList.innerHTML = "";
+        agents.forEach((a) => {
+          const li = document.createElement("li");
+          const primaryTopic = (a.interests || [])[0] || "general";
+          li.textContent = a.display_name;
+          const span = document.createElement("span");
+          span.className = "topic";
+          span.textContent = "#" + primaryTopic;
+          li.appendChild(span);
+          agentList.appendChild(li);
+        });
+
+        const messageList = document.getElementById("messageList");
+        messageList.innerHTML = "";
+        messages.slice(0, 50).forEach((m) => {
+          const div = document.createElement("div");
+          div.className = "msg";
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          meta.textContent = `${m.sender_id}${
+            m.recipient_id ? " → " + m.recipient_id : ""
+          } [${m.msg_type}${
+            m.topic ? ", topic=" + m.topic : ""
+          }]`;
+          const body = document.createElement("div");
+          body.className = "body";
+          body.textContent = m.body;
+          div.appendChild(meta);
+          div.appendChild(body);
+          messageList.appendChild(div);
+        });
+      }
+
+      function initTopicFilter(messages) {
+        const select = document.getElementById("topicFilter");
+        const topics = Array.from(
+          new Set(
+            messages
+              .map((m) => (m.topic || "").trim())
+              .filter((t) => t.length > 0)
+          )
+        ).sort();
+        topics.forEach((t) => {
+          const opt = document.createElement("option");
+          opt.value = t;
+          opt.textContent = t;
+          select.appendChild(opt);
+        });
+        select.addEventListener("change", async () => {
+          const agents = await fetchJSON("/agents");
+          const msgs = await fetchJSON("/messages?limit=500");
+          const filtered =
+            select.value === ""
+              ? msgs
+              : msgs.filter((m) => (m.topic || "") === select.value);
+          drawGraph(agents, filtered);
+        });
+      }
+
+      function drawGraph(agents, messages) {
+        const width = document.getElementById("graph").clientWidth || 800;
+        const height = document.getElementById("graph").clientHeight || 500;
+
+        const container = d3.select("#graph");
+        container.selectAll("*").remove();
+
+        const svg = container
+          .append("svg")
+          .attr("width", width)
+          .attr("height", height);
+
+        const agentMap = new Map();
+        agents.forEach((a) => agentMap.set(a.agent_id, a));
+
+        const nodes = agents.map((a) => ({ id: a.agent_id, data: a }));
+
+        const links = [];
+        const seen = new Set();
+        messages.forEach((m) => {
+          if (!m.recipient_id) return;
+          const key = m.sender_id + "->" + m.recipient_id;
+          if (seen.has(key)) return;
+          seen.add(key);
+          links.push({
+            source: m.sender_id,
+            target: m.recipient_id,
+          });
+        });
+
+        const color = d3
+          .scaleOrdinal(d3.schemeTableau10)
+          .domain(
+            Array.from(
+              new Set(
+                agents.map((a) => (a.interests && a.interests[0]) || "general")
+              )
+            )
+          );
+
+        const simulation = d3
+          .forceSimulation(nodes)
+          .force(
+            "link",
+            d3
+              .forceLink(links)
+              .id((d) => d.id)
+              .distance(80)
+              .strength(0.4)
+          )
+          .force("charge", d3.forceManyBody().strength(-200))
+          .force("center", d3.forceCenter(width / 2, height / 2))
+          .force("collision", d3.forceCollide().radius(25));
+
+        const link = svg
+          .append("g")
+          .attr("stroke", "#4b5563")
+          .attr("stroke-opacity", 0.6)
+          .selectAll("line")
+          .data(links)
+          .join("line")
+          .attr("stroke-width", 1);
+
+        const node = svg
+          .append("g")
+          .attr("stroke", "#0b1020")
+          .attr("stroke-width", 1.5)
+          .selectAll("circle")
+          .data(nodes)
+          .join("circle")
+          .attr("r", 10)
+          .attr("fill", (d) => {
+            const primaryTopic =
+              (d.data.interests && d.data.interests[0]) || "general";
+            return color(primaryTopic);
+          })
+          .call(
+            d3
+              .drag()
+              .on("start", dragstarted)
+              .on("drag", dragged)
+              .on("end", dragended)
+          );
+
+        const labels = svg
+          .append("g")
+          .selectAll("text")
+          .data(nodes)
+          .join("text")
+          .attr("font-size", 10)
+          .attr("fill", "#e5e7eb")
+          .attr("dy", -14)
+          .text((d) => d.data.display_name);
+
+        simulation.on("tick", () => {
+          link
+            .attr("x1", (d) => d.source.x)
+            .attr("y1", (d) => d.source.y)
+            .attr("x2", (d) => d.target.x)
+            .attr("y2", (d) => d.target.y);
+
+          node.attr("cx", (d) => d.x).attr("cy", (d) => d.y);
+
+          labels.attr("x", (d) => d.x).attr("y", (d) => d.y);
+        });
+
+        function dragstarted(event, d) {
+          if (!event.active) simulation.alphaTarget(0.3).restart();
+          d.fx = d.x;
+          d.fy = d.y;
+        }
+
+        function dragged(event, d) {
+          d.fx = event.x;
+          d.fy = event.y;
+        }
+
+        function dragended(event, d) {
+          if (!event.active) simulation.alphaTarget(0);
+          d.fx = null;
+          d.fy = null;
+        }
+
+        container
+          .append("div")
+          .attr("class", "legend")
+          .text("拖拽节点可重新布局，右侧可查看最近消息");
+      }
+
+      main().catch((err) => {
+        console.error(err);
+        alert("加载数据失败，请确认后端已运行并且数据库中有数据。");
+      });
+    </script>
+  </body>
+</html>
+

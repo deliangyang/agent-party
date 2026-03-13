@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import List
 
 from fastapi import Depends, FastAPI
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from agent_social.persistence.database import Base, SessionLocal, get_engine
@@ -22,6 +23,12 @@ def create_app() -> FastAPI:
     Base.metadata.create_all(bind=engine)
 
     app = FastAPI(title="Agent Social Network API")
+
+    app.mount(
+        "/web",
+        StaticFiles(directory="src/agent_social/web", html=True),
+        name="web",
+    )
 
     @app.get("/agents")
     def list_agents(db: Session = Depends(get_db)) -> List[dict]:
