@@ -27,6 +27,7 @@ class Message:
         body: Natural language content.
         created_at: Timestamp at message creation.
         msg_type: Channel / intent of the message.
+        topic: Optional high-level topic label.
         in_reply_to: Optional id of the parent message.
     """
 
@@ -36,5 +37,5 @@ class Message:
     body: str
     created_at: datetime
     msg_type: MessageType
+    topic: Optional[str] = None
     in_reply_to: Optional[str] = None
-

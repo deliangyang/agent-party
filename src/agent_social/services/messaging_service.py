@@ -22,7 +22,7 @@ class MessagingService:
     def _next_id(self) -> str:
         return f"msg_{len(self._messages) + 1}"
 
-    def create_public_post(self, sender_id: str, body: str) -> Message:
+    def create_public_post(self, sender_id: str, body: str, topic: Optional[str] = None) -> Message:
         message = Message(
             message_id=self._next_id(),
             sender_id=sender_id,
@@ -30,6 +30,7 @@ class MessagingService:
             body=body,
             created_at=datetime.utcnow(),
             msg_type=MessageType.PUBLIC_POST,
+            topic=topic,
         )
         self._store(message)
         return message

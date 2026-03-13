@@ -4,6 +4,7 @@ import random
 from typing import List, Optional
 
 from agent_social.core.social_graph import SocialGraph
+from agent_social.core.policy import DecisionContext
 from agent_social.models.identity import AgentIdentity
 from agent_social.models.message import Message
 from agent_social.services.feed_service import FeedService
@@ -38,26 +39,35 @@ class SocialAgent:
         Returns the list of new messages created in this step.
         """
         actions: List[Message] = []
+
+        extrovert = float(self.identity.traits.get("extrovert", 0.5))
+        private = float(self.identity.traits.get("private", 0.3))
+        reactive = float(self.identity.traits.get("reactive", 0.5))
+
+        post_prob = 0.2 + 0.5 * extrovert
+        dm_prob = 0.1 + 0.4 * private
+        reply_prob = 0.2 + 0.5 * reactive
+
         inbox = self._messaging.inbox(self.identity.agent_id, limit=10)
-        replies = self._maybe_reply(inbox)
+        replies = self._maybe_reply(inbox, reply_prob=reply_prob)
         actions.extend(replies)
 
-        if random.random() < 0.4:
+        if random.random() < post_prob:
             post = self._create_public_post()
             if post is not None:
                 actions.append(post)
 
-        if random.random() < 0.3:
+        if random.random() < dm_prob:
             dm = self._create_direct_message()
             if dm is not None:
                 actions.append(dm)
 
         return actions
 
-    def _maybe_reply(self, inbox: List[Message]) -> List[Message]:
+    def _maybe_reply(self, inbox: List[Message], reply_prob: float) -> List[Message]:
         replies: List[Message] = []
         for msg in inbox:
-            if random.random() < 0.3:
+            if random.random() < reply_prob:
                 body = f"Re: {msg.body[:40]}..."
                 reply = self._messaging.create_direct_message(
                     sender_id=self.identity.agent_id,
@@ -72,7 +82,11 @@ class SocialAgent:
         interests = self.identity.interests or ["general"]
         topic = random.choice(interests)
         body = f"{self.identity.display_name} shares something about {topic}"
-        return self._messaging.create_public_post(sender_id=self.identity.agent_id, body=body)
+        return self._messaging.create_public_post(
+            sender_id=self.identity.agent_id,
+            body=body,
+            topic=topic,
+        )
 
     def _create_direct_message(self) -> Optional[Message]:
         candidates = list(self._graph.following(self.identity.agent_id))
