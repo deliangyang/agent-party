@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Dict, List, Optional
 
-from sqlalchemy import JSON, Column, DateTime, Integer, String
+from sqlalchemy import JSON, Column, DateTime, Integer, String, UniqueConstraint
 
 from agent_social.persistence.database import Base
 
@@ -30,4 +30,16 @@ class MessageRecord(Base):
     msg_type = Column(String, nullable=False)
     topic = Column(String, nullable=True)
     in_reply_to = Column(String, nullable=True)
+
+
+class FollowEdge(Base):
+    __tablename__ = "follows"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    follower_id = Column(String, nullable=False, index=True)
+    followee_id = Column(String, nullable=False, index=True)
+
+    __table_args__ = (
+        UniqueConstraint("follower_id", "followee_id", name="uq_follower_followee"),
+    )
 

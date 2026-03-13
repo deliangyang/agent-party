@@ -127,6 +127,75 @@
           <h2>Agents</h2>
           <ul id="agentList"></ul>
         </section>
+        <section id="agentConfig">
+          <h2>Agent 配置</h2>
+          <div id="agentConfigForm" style="font-size: 12px">
+            <div id="noAgentSelected" style="color: #6b7280">
+              点击上方列表中的 Agent 进行编辑。
+            </div>
+            <div id="agentFormFields" style="display: none">
+              <div style="margin-bottom: 4px">
+                <label>
+                  名称：
+                  <input
+                    id="cfgDisplayName"
+                    type="text"
+                    style="width: 100%; box-sizing: border-box"
+                  />
+                </label>
+              </div>
+              <div style="display: flex; gap: 4px; margin-bottom: 4px">
+                <label style="flex: 1">
+                  extrovert
+                  <input
+                    id="cfgExtrovert"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.1"
+                    style="width: 100%"
+                  />
+                </label>
+                <label style="flex: 1">
+                  private
+                  <input
+                    id="cfgPrivate"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.1"
+                    style="width: 100%"
+                  />
+                </label>
+                <label style="flex: 1">
+                  reactive
+                  <input
+                    id="cfgReactive"
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.1"
+                    style="width: 100%"
+                  />
+                </label>
+              </div>
+              <div style="margin-bottom: 4px">
+                <label>
+                  interests（逗号分隔）：
+                  <input
+                    id="cfgInterests"
+                    type="text"
+                    placeholder="tech,music,art"
+                    style="width: 100%; box-sizing: border-box"
+                  />
+                </label>
+              </div>
+              <button id="cfgSaveBtn" style="margin-top: 4px; width: 100%">
+                保存配置（仅影响后续模拟）
+              </button>
+            </div>
+          </div>
+        </section>
         <section id="messages">
           <h2>最近消息</h2>
           <div id="messageList"></div>
@@ -143,15 +212,25 @@
         return res.json();
       }
 
+      let AGENTS = [];
+      let MESSAGES = [];
+      let GRAPH = null;
+      let SELECTED_AGENT_ID = null;
+
       async function main() {
-        const [agents, messages] = await Promise.all([
+        const [agents, messages, graph] = await Promise.all([
           fetchJSON("/agents"),
           fetchJSON("/messages?limit=500"),
+          fetchJSON("/graph"),
         ]);
 
-        initSidebar(agents, messages);
-        initTopicFilter(messages);
-        drawGraph(agents, messages);
+        AGENTS = agents;
+        MESSAGES = messages;
+        GRAPH = graph;
+
+        initSidebar(AGENTS, MESSAGES);
+        initTopicFilter(MESSAGES);
+        drawGraph(AGENTS, GRAPH);
       }
 
       function initSidebar(agents, messages) {
@@ -165,6 +244,10 @@
           span.className = "topic";
           span.textContent = "#" + primaryTopic;
           li.appendChild(span);
+          li.addEventListener("click", () => {
+            SELECTED_AGENT_ID = a.agent_id;
+            populateAgentConfig(a);
+          });
           agentList.appendChild(li);
         });
 
@@ -189,6 +272,66 @@
         });
       }
 
+      function populateAgentConfig(agent) {
+        const noSel = document.getElementById("noAgentSelected");
+        const fields = document.getElementById("agentFormFields");
+        noSel.style.display = "none";
+        fields.style.display = "block";
+
+        document.getElementById("cfgDisplayName").value =
+          agent.display_name || "";
+        const traits = agent.traits || {};
+        document.getElementById("cfgExtrovert").value =
+          traits.extrovert ?? 0.5;
+        document.getElementById("cfgPrivate").value = traits.private ?? 0.3;
+        document.getElementById("cfgReactive").value =
+          traits.reactive ?? 0.5;
+        document.getElementById("cfgInterests").value = (agent.interests || [])
+          .join(",")
+          .toString();
+
+        const btn = document.getElementById("cfgSaveBtn");
+        btn.onclick = async () => {
+          if (!SELECTED_AGENT_ID) return;
+          const payload = {
+            display_name: document.getElementById("cfgDisplayName").value,
+            traits: {
+              extrovert: parseFloat(
+                document.getElementById("cfgExtrovert").value || "0.5"
+              ),
+              private: parseFloat(
+                document.getElementById("cfgPrivate").value || "0.3"
+              ),
+              reactive: parseFloat(
+                document.getElementById("cfgReactive").value || "0.5"
+              ),
+            },
+            interests: document
+              .getElementById("cfgInterests")
+              .value.split(",")
+              .map((s) => s.trim())
+              .filter((s) => s.length > 0),
+          };
+          const res = await fetch(`/agents/${SELECTED_AGENT_ID}`, {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) {
+            alert("保存失败");
+            return;
+          }
+          const updated = await res.json();
+          AGENTS = AGENTS.map((a) =>
+            a.agent_id === updated.agent_id ? updated : a
+          );
+          initSidebar(AGENTS, MESSAGES);
+          alert("已保存。注意：当前运行的模拟不会自动刷新，配置将影响后续模拟。");
+        };
+      }
+
       function initTopicFilter(messages) {
         const select = document.getElementById("topicFilter");
         const topics = Array.from(
@@ -205,17 +348,11 @@
           select.appendChild(opt);
         });
         select.addEventListener("change", async () => {
-          const agents = await fetchJSON("/agents");
-          const msgs = await fetchJSON("/messages?limit=500");
-          const filtered =
-            select.value === ""
-              ? msgs
-              : msgs.filter((m) => (m.topic || "") === select.value);
-          drawGraph(agents, filtered);
+          drawGraph(AGENTS, GRAPH);
         });
       }
 
-      function drawGraph(agents, messages) {
+      function drawGraph(agents, graph) {
         const width = document.getElementById("graph").clientWidth || 800;
         const height = document.getElementById("graph").clientHeight || 500;
 
@@ -227,23 +364,23 @@
           .attr("width", width)
           .attr("height", height);
 
-        const agentMap = new Map();
-        agents.forEach((a) => agentMap.set(a.agent_id, a));
+        const topicFilter = document.getElementById("topicFilter").value;
 
-        const nodes = agents.map((a) => ({ id: a.agent_id, data: a }));
+        let visibleAgents = agents;
+        if (topicFilter) {
+          const topic = topicFilter.trim();
+          visibleAgents = agents.filter(
+            (a) => (a.interests || []).includes(topic)
+          );
+        }
+        const visibleIds = new Set(visibleAgents.map((a) => a.agent_id));
 
-        const links = [];
-        const seen = new Set();
-        messages.forEach((m) => {
-          if (!m.recipient_id) return;
-          const key = m.sender_id + "->" + m.recipient_id;
-          if (seen.has(key)) return;
-          seen.add(key);
-          links.push({
-            source: m.sender_id,
-            target: m.recipient_id,
-          });
-        });
+        const nodes = visibleAgents.map((a) => ({ id: a.agent_id, data: a }));
+
+        let links = (graph && graph.links) || [];
+        links = links.filter(
+          (l) => visibleIds.has(l.source) && visibleIds.has(l.target)
+        );
 
         const color = d3
           .scaleOrdinal(d3.schemeTableau10)

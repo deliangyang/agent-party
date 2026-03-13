@@ -1,13 +1,14 @@
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from agent_social.persistence.database import Base, SessionLocal, get_engine
-from agent_social.persistence.models import AgentState, MessageRecord
+from agent_social.persistence.models import AgentState, MessageRecord, FollowEdge
+from pydantic import BaseModel
 
 
 def get_db() -> Session:
@@ -30,6 +31,11 @@ def create_app() -> FastAPI:
         name="web",
     )
 
+    class AgentUpdate(BaseModel):
+        display_name: Optional[str] = None
+        traits: Optional[dict] = None
+        interests: Optional[list[str]] = None
+
     @app.get("/agents")
     def list_agents(db: Session = Depends(get_db)) -> List[dict]:
         agents = db.query(AgentState).all()
@@ -42,6 +48,32 @@ def create_app() -> FastAPI:
             }
             for a in agents
         ]
+
+    @app.put("/agents/{agent_id}")
+    def update_agent(
+        agent_id: str,
+        payload: AgentUpdate,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        agent = (
+            db.query(AgentState).filter(AgentState.agent_id == agent_id).one_or_none()
+        )
+        if agent is None:
+            raise HTTPException(status_code=404, detail="Agent not found")
+        if payload.display_name is not None:
+            agent.display_name = payload.display_name
+        if payload.traits is not None:
+            agent.traits = payload.traits
+        if payload.interests is not None:
+            agent.interests = payload.interests
+        db.commit()
+        db.refresh(agent)
+        return {
+            "agent_id": agent.agent_id,
+            "display_name": agent.display_name,
+            "traits": agent.traits,
+            "interests": agent.interests,
+        }
 
     @app.get("/messages")
     def list_messages(limit: int = 100, db: Session = Depends(get_db)) -> List[dict]:
@@ -64,6 +96,26 @@ def create_app() -> FastAPI:
             }
             for m in msgs
         ]
+
+    @app.get("/graph")
+    def graph(db: Session = Depends(get_db)) -> dict:
+        agents = db.query(AgentState).all()
+        edges = db.query(FollowEdge).all()
+        return {
+            "nodes": [
+                {
+                    "agent_id": a.agent_id,
+                }
+                for a in agents
+            ],
+            "links": [
+                {
+                    "source": e.follower_id,
+                    "target": e.followee_id,
+                }
+                for e in edges
+            ],
+        }
 
     return app
 

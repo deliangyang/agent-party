@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from agent_social.core.social_graph import SocialGraph
 from agent_social.core.policy import DecisionContext
+from agent_social.core.content_generator import ContentGenerator
 from agent_social.models.identity import AgentIdentity
 from agent_social.models.message import Message
 from agent_social.services.feed_service import FeedService
@@ -26,11 +27,13 @@ class SocialAgent:
         messaging: MessagingService,
         feed: FeedService,
         graph: SocialGraph,
+        content_generator: Optional[ContentGenerator] = None,
     ) -> None:
         self.identity = identity
         self._messaging = messaging
         self._feed = feed
         self._graph = graph
+        self._content_generator = content_generator
 
     def step(self) -> List[Message]:
         """
@@ -81,7 +84,13 @@ class SocialAgent:
     def _create_public_post(self) -> Optional[Message]:
         interests = self.identity.interests or ["general"]
         topic = random.choice(interests)
-        body = f"{self.identity.display_name} shares something about {topic}"
+        if self._content_generator is not None:
+            body = self._content_generator.make_public_post(
+                identity=self.identity,
+                topic=topic,
+            )
+        else:
+            body = f"{self.identity.display_name} shares something about {topic}"
         return self._messaging.create_public_post(
             sender_id=self.identity.agent_id,
             body=body,
@@ -96,7 +105,15 @@ class SocialAgent:
         if not candidates:
             return None
         recipient_id = random.choice(candidates)
-        body = f"Hi {recipient_id}, this is {self.identity.display_name}."
+        topic_hint = (self.identity.interests or [None])[0]
+        if self._content_generator is not None:
+            body = self._content_generator.make_direct_message(
+                identity=self.identity,
+                recipient_id=recipient_id,
+                topic_hint=topic_hint,
+            )
+        else:
+            body = f"Hi {recipient_id}, this is {self.identity.display_name}."
         return self._messaging.create_direct_message(
             sender_id=self.identity.agent_id,
             recipient_id=recipient_id,

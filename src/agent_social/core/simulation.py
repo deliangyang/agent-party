@@ -11,7 +11,11 @@ from agent_social.models.message import Message
 from agent_social.services.feed_service import FeedService
 from agent_social.services.messaging_service import MessagingService
 from agent_social.persistence.database import Base, get_engine, SessionLocal
-from agent_social.persistence.repository import upsert_agents, persist_messages
+from agent_social.persistence.repository import (
+    upsert_agents,
+    persist_messages,
+    persist_social_graph_edges,
+)
 
 
 @dataclass
@@ -93,6 +97,12 @@ def build_default_simulation(agent_count: int) -> Simulation:
         topic_graph.register_agent(agent_id=agent_id, topics=interests)
 
     graph.add_default_edges([i.agent_id for i in identities])
+
+    engine = get_engine()
+    Base.metadata.create_all(bind=engine)
+    with SessionLocal() as session:
+        persist_social_graph_edges(session, graph.edges())
+        session.commit()
     feed = FeedService(messaging=messaging, graph=graph, topic_graph=topic_graph)
 
     agents: List[SocialAgent] = []

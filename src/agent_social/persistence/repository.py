@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from typing import Iterable, List
+from typing import Iterable, List, Tuple
 
 from sqlalchemy.orm import Session
 
 from agent_social.models.identity import AgentIdentity
 from agent_social.models.message import Message
-from agent_social.persistence.models import AgentState, MessageRecord
+from agent_social.persistence.models import AgentState, MessageRecord, FollowEdge
 
 
 def upsert_agents(session: Session, identities: Iterable[AgentIdentity]) -> None:
@@ -44,4 +44,24 @@ def persist_messages(session: Session, messages: Iterable[Message]) -> None:
             in_reply_to=msg.in_reply_to,
         )
         session.add(record)
+
+
+def persist_social_graph_edges(
+    session: Session, edges: Iterable[Tuple[str, str]]
+) -> None:
+    for follower_id, followee_id in edges:
+        if follower_id == followee_id:
+            continue
+        exists = (
+            session.query(FollowEdge)
+            .filter(
+                FollowEdge.follower_id == follower_id,
+                FollowEdge.followee_id == followee_id,
+            )
+            .first()
+        )
+        if exists is not None:
+            continue
+        edge = FollowEdge(follower_id=follower_id, followee_id=followee_id)
+        session.add(edge)
 
